@@ -1,6 +1,9 @@
 
 package alchemist;
 
+import alchemist.model.FallingEntity;
+import alchemist.model.MagicBolt;
+import alchemist.model.Player;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -15,9 +18,17 @@ import java.awt.RenderingHints;
 import java.awt.TexturePaint;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
-import java.awt.image.BufferedImage;
 import java.beans.Beans;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Random;
 import javax.swing.JComponent;
 import javax.swing.Timer;
 /**
@@ -28,18 +39,26 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
     
     private Timer gameTimer;
     private int animTick = 0;
+    private final Random random = new Random();
     
-    // Tymczasowe zmienne stanu do wizualizacji 4 pasków
-    private int health = 85, maxHealth = 100;
-    private int mana = 70, maxMana = 100;
-    private int brewProgress = 40, maxBrew = 100;
-    private int knowledgeXp = 25, maxKnowledge = 100;
+    private Player player = new Player(370, 450);
+    private final List<FallingEntity> fallingEntities = new ArrayList<>();
+    private final List<MagicBolt> bolts = new ArrayList<>();
+    private int mouseX = 450, mouseY = 300;
+    
+    // 4 paski stanu
+    private int health = 100, maxHealth = 100;
+    private int mana = 100, maxMana = 100;
+    private int brewProgress = 25, maxBrew = 100;
+    private int knowledgeXp = 20, maxKnowledge = 100;
     private String rankTitle = "Uczeń Alchemii";
     private int level = 1;
+    private int score = 0;
 
     public AlchemistCanvas() {
         setPreferredSize(new Dimension(900, 600));
         setFocusable(true);
+        initControls();
         ResourceManager.loadResources();
         // Nie uruchamiamy Timera w trybie podglądu edytora NetBeans Design
         if (!Beans.isDesignTime()) {
@@ -48,10 +67,154 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         }
     }
     
+    private void initControls() {
+        addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                int code = e.getKeyCode();
+                if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) player.setMoveLeft(true);
+                if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) player.setMoveRight(true);
+            }
+
+            @Override
+            public void keyReleased(KeyEvent e) {
+                int code = e.getKeyCode();
+                if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) player.setMoveLeft(false);
+                if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) player.setMoveRight(false);
+            }
+        });
+
+        MouseAdapter mouseHandler = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                mouseX = e.getX();
+                mouseY = e.getY();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                mouseX = e.getX();
+                mouseY = e.getY();
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                requestFocusInWindow();
+                if (e.getButton() == MouseEvent.BUTTON1 && mana >= 12) {
+                    // LPM: Strzał magiczną iskrą w kierunku kursora
+                    mana -= 12;
+                    bolts.add(new MagicBolt(player.getWandX(), player.getWandY(), e.getX(), e.getY()));
+                } else if (e.getButton() == MouseEvent.BUTTON3 && mana >= 35 && !player.isShieldActive()) {
+                    // PPM: Magiczna tarcza ochronna na 2.5 sekundy
+                    mana -= 35;
+                    player.activateShield(150);
+                }
+            }
+        };
+        addMouseListener(mouseHandler);
+        addMouseMotionListener(mouseHandler);
+    }
+    
     @Override
     public void actionPerformed(ActionEvent e) {
+        if (player == null) {
+            player = new Player(370, 450);
+        }
+        if (!isFocusOwner()) {
+            requestFocusInWindow();
+        }
         animTick++;
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+
+        // Powolna regeneracja Many
+        if (animTick % 12 == 0 && mana < maxMana) {
+            mana++;
+        }
+
+        // Aktualizacja pozycji gracza na linii podłogi
+        player.setCauldronAppearance(level - 1, (brewProgress * 4) / maxBrew);
+        player.update(w);
+
+        // Generowanie spadających składników i przeciwników co ~55 klatek
+        if (animTick % 55 == 0) {
+            spawnRandomEntity(w);
+        }
+
+        // Aktualizacja pocisków i sprawdzanie trafień we wrogów/fiolki
+        Iterator<MagicBolt> boltIt = bolts.iterator();
+        while (boltIt.hasNext()) {
+            MagicBolt b = boltIt.next();
+            b.update();
+            for (FallingEntity fe : fallingEntities) {
+                if (fe.isActive() && !fe.getType().isIngredient && b.getBounds().intersects(fe.getBounds())) {
+                    b.setActive(false);
+                    if (fe.hit()) {
+                        score += fe.getType().points;
+                        knowledgeXp = Math.min(maxKnowledge, knowledgeXp + 10);
+                    }
+                    break;
+                }
+            }
+            if (!b.isActive()) boltIt.remove();
+        }
+
+        // Aktualizacja spadających obiektów i kolizja z kociołkiem
+        Iterator<FallingEntity> entIt = fallingEntities.iterator();
+        while (entIt.hasNext()) {
+            FallingEntity fe = entIt.next();
+            fe.update();
+
+            if (fe.isActive() && fe.getBounds().intersects(player.getCauldronBounds())) {
+                if (fe.getType().isIngredient) {
+                    score += fe.getType().points;
+                    brewProgress = Math.min(maxBrew, brewProgress + 20);
+                    if (fe.getType() == FallingEntity.Type.BLUE_CRYSTAL) {
+                        mana = Math.min(maxMana, mana + 25);
+                    }
+                } else {
+                    if (!player.isShieldActive()) {
+                        health = Math.max(0, health - fe.getType().damage);
+                    }
+                }
+                fe.setActive(false);
+            }
+
+            if (fe.getY() > h - 45 || !fe.isActive()) {
+                entIt.remove();
+            }
+        }
+
         repaint(); // Wymusza odrysowanie komponentu w wątku EDT
+    }
+    
+    private void spawnRandomEntity(int screenWidth) {
+        int spawnX = 40 + random.nextInt(Math.max(100, screenWidth - 100));
+        double speed = 2.2 + (level * 0.35) + random.nextDouble();
+        int roll = random.nextInt(100);
+
+        FallingEntity.Type chosen;
+        if (roll < 55) {
+            // Składniki alchemiczne (indeksy 0..5)
+            FallingEntity.Type[] ingredients = {
+                FallingEntity.Type.MUSHROOM, FallingEntity.Type.HERB, FallingEntity.Type.MANDRAKE,
+                FallingEntity.Type.BLUE_CRYSTAL, FallingEntity.Type.RED_CRYSTAL, FallingEntity.Type.GOLDEN_FEATHER
+            };
+            chosen = ingredients[random.nextInt(ingredients.length)];
+        } else if (roll < 72) {
+            chosen = FallingEntity.Type.ACID_VIAL; // słabsza przeszkoda
+        } else if (roll < 80) {
+            chosen = FallingEntity.Type.POISON_VIAL; // mocniejsza przeszkoda
+        } else if (roll < 90) {
+            chosen = FallingEntity.Type.BAT;
+        } else if (roll < 97) {
+            chosen = FallingEntity.Type.SPIDER_COMMON;
+        } else {
+            chosen = FallingEntity.Type.SPIDER_VENOM; // rzadki zielony pająk!
+        }
+
+        fallingEntities.add(new FallingEntity(chosen, spawnX, 105, speed));
     }
     
     @Override
@@ -69,55 +232,37 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             return;
         }
         
-        if (ResourceManager.background == null) {
-            ResourceManager.loadResources();
-        }
+        try {
+            if (ResourceManager.background == null) ResourceManager.loadResources();
 
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        int w = getWidth();
-        int h = getHeight();
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
 
-        // 1. Tło pracowni
-        if (ResourceManager.background != null) {
             g2d.drawImage(ResourceManager.background, 0, 0, w, h, null);
-        }
 
-        // 2. Pasek posadzki wypełniony wzorcem TexturePaint
-        int floorY = h - 45;
-        if (ResourceManager.floorTile != null) {
-            TexturePaint floorPattern = new TexturePaint(ResourceManager.floorTile, new Rectangle(0, floorY, 32, 32));
-            g2d.setPaint(floorPattern);
-            g2d.fillRect(0, floorY, w, 45);
-        }
+            int floorY = h - 45;
+            if (ResourceManager.floorTile != null) {
+                TexturePaint floorPattern = new TexturePaint(ResourceManager.floorTile, new Rectangle(0, floorY, 32, 32));
+                g2d.setPaint(floorPattern);
+                g2d.fillRect(0, floorY, w, 45);
+            }
 
-        // 3. Animowany Alchemik (klatki 0..3) i Kociołek (kolor zależny od poziomu, wiersz zależny od postępu wywaru!)
-        int cycle = animTick % 200;
-        int alchFrame = 0;
-        if (cycle >= 140) {
-            int breathStep = (cycle - 140) / 10; // wartości 0..5
-            int[] breathSequence = {0, 1, 2, 3, 2, 1};
-            alchFrame = breathSequence[Math.min(5, breathStep)];
-        }
-        BufferedImage alchImg = ResourceManager.alchemistFrames[alchFrame];
+            // Celownik laserowy od różdżki do kursora (przerywana linia BasicStroke)
+            g2d.setColor(new Color(120, 220, 255, 90));
+            g2d.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0, new float[]{6, 6}, 0));
+            g2d.draw(new Line2D.Double(player.getWandX(), player.getWandY(), mouseX, mouseY));
 
-        // 4. Stabilny kociołek (wycentrowany w centerSprite, dzięki czemu nie skacze na boki!)
-        int cauldronColorIdx = (level - 1) % 4;
-        int brewStageRow = Math.min(3, (brewProgress * 4) / maxBrew);
-        int cauldronFrame = brewStageRow * 3 + ((animTick / 14) % 3);
-        BufferedImage cauldronImg = ResourceManager.cauldrons[cauldronColorIdx][cauldronFrame];
+            for (FallingEntity fe : fallingEntities) fe.draw(g2d);
+            for (MagicBolt b : bolts) b.draw(g2d);
+            player.draw(g2d);
 
-        int playerX = w / 2 - 75;
-        if (alchImg != null) {
-            g2d.drawImage(alchImg, playerX, floorY - 105, 95, 105, null);
+            drawHud(g2d, w);
+        } catch (Exception ignored) {
         }
-        if (cauldronImg != null) {
-            g2d.drawImage(cauldronImg, playerX + 75, floorY - 85, 90, 90, null);
-        }
-
-        // 5. Panel HUD z 4 paskami
-        drawHud(g2d, w);
     }
 
     private void drawHud(Graphics2D g2d, int width) {
@@ -142,11 +287,17 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.setFont(new Font("Serif", Font.BOLD, 15));
         g2d.drawString("Receptura (Poziom " + level + "):", 240, 32);
 
-        if (ResourceManager.mushroomIcon != null) g2d.drawImage(ResourceManager.mushroomIcon, 240, 40, 36, 36, null);
-        g2d.drawString("0/3", 280, 64);
+//        if (ResourceManager.mushroomIcon != null) g2d.drawImage(ResourceManager.mushroomIcon, 240, 40, 36, 36, null);
+//        g2d.drawString("0/3", 280, 64);
+//
+//        if (ResourceManager.herbIcon != null) g2d.drawImage(ResourceManager.herbIcon, 330, 40, 36, 36, null);
+//        g2d.drawString("0/2", 370, 64);
 
-        if (ResourceManager.herbIcon != null) g2d.drawImage(ResourceManager.herbIcon, 330, 40, 36, 36, null);
-        g2d.drawString("0/2", 370, 64);
+        if (ResourceManager.itemIcons[0] != null) g2d.drawImage(ResourceManager.itemIcons[0], 235, 42, 38, 38, null);
+        g2d.drawString("Grzyby", 278, 66);
+
+        if (ResourceManager.itemIcons[1] != null) g2d.drawImage(ResourceManager.itemIcons[1], 345, 42, 38, 38, null);
+        g2d.drawString("Zioła", 388, 66);
 
         // Informacja o randze i autorze po prawej
         g2d.setColor(new Color(255, 215, 100));

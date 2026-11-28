@@ -7,6 +7,8 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import javax.imageio.ImageIO;
 /**
  *
@@ -18,14 +20,12 @@ public class ResourceManager {
     public static BufferedImage[] alchemistFrames = new BufferedImage[8];
     public static BufferedImage[][] cauldrons = new BufferedImage[4][12]; // 4 kolory x 12 klatek (3x4)
 
-    // Wycięte fragmenty obrazu (klatki animacji i obiekty)
-    public static BufferedImage[] batFrames = new BufferedImage[2];
-    public static BufferedImage mushroomIcon;
-    public static BufferedImage herbIcon;
-    public static BufferedImage crystalIcon;
-    public static BufferedImage featherIcon;
-    public static BufferedImage poisonIcon;
-    public static BufferedImage spiderIcon;
+    // 8 przedmiotów z items.png (1x8)
+    public static BufferedImage[] itemIcons = new BufferedImage[8];
+    // 6 klatek animacji wrogów (1x6)
+    public static BufferedImage[] batFrames = new BufferedImage[6];
+    public static BufferedImage[] spider1Frames = new BufferedImage[6];
+    public static BufferedImage[] spider2Frames = new BufferedImage[6];
     public static BufferedImage floorTile;
 
     public static void loadResources() {
@@ -60,19 +60,66 @@ public class ResourceManager {
         }
         
         // Wczytanie przedmiotów i przeciwników (opcjonalny arkusz items.png 4x2 lub generowany)
+        // Inteligentne wycinanie pasków poziomych (wykrywa przerwy przezroczystości między ikonami!)
         BufferedImage itemsSheet = loadImage("/alchemist/resources/items.png");
-        if (itemsSheet == null) {
-            itemsSheet = createFallbackItemsSheet();
+        if (itemsSheet != null) {
+            itemIcons = extractSpritesHorizontally(itemsSheet, 8);
         }
-        BufferedImage[] items = sliceAndTrimSheet(itemsSheet, 4, 2);
-        mushroomIcon = items[0];
-        herbIcon = items[1];
-        crystalIcon = items[2];
-        featherIcon = items[3];
-        batFrames[0] = items[4];
-        batFrames[1] = items[5];
-        spiderIcon = items[6];
-        poisonIcon = items[7];
+
+        BufferedImage batSheet = loadImage("/alchemist/resources/bat.png");
+        if (batSheet != null) {
+            batFrames = extractSpritesHorizontally(batSheet, 6);
+        }
+
+        BufferedImage sp1Sheet = loadImage("/alchemist/resources/spider1.png");
+        if (sp1Sheet != null) {
+            spider1Frames = extractSpritesHorizontally(sp1Sheet, 6);
+        }
+
+        BufferedImage sp2Sheet = loadImage("/alchemist/resources/spider2.png");
+        if (sp2Sheet != null) {
+            spider2Frames = extractSpritesHorizontally(sp2Sheet, 6);
+        }
+    }
+        
+        // Skanuje pasek poziomy kolumna po kolumnie i wycina osobno każdy obiekt oddzielony pustą przestrzenią
+        private static BufferedImage[] extractSpritesHorizontally(BufferedImage sheet, int expectedCount) {
+        int w = sheet.getWidth();
+        int h = sheet.getHeight();
+        boolean[] hasPixel = new boolean[w];
+
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) {
+                int alpha = (sheet.getRGB(x, y) >> 24) & 0xff;
+                if (alpha > 20) {
+                    hasPixel[x] = true;
+                    break;
+                }
+            }
+        }
+
+        List<BufferedImage> found = new ArrayList<>();
+        int startX = -1;
+        for (int x = 0; x < w; x++) {
+            if (hasPixel[x] && startX == -1) {
+                startX = x;
+            } else if (!hasPixel[x] && startX != -1) {
+                if (x - startX >= 8) { // ignoruje pojedyncze zabłąkane piksele
+                    BufferedImage sub = sheet.getSubimage(startX, 0, x - startX, h);
+                    found.add(centerSprite(sub));
+                }
+                startX = -1;
+            }
+        }
+        if (startX != -1 && w - startX >= 8) {
+            found.add(centerSprite(sheet.getSubimage(startX, 0, w - startX, h)));
+        }
+
+        // Jeśli wykryto dokładnie tyle obiektów ile oczekiwano, zwracamy je; w przeciwnym razie fallback do siatki
+        if (found.size() == expectedCount) {
+            return found.toArray(new BufferedImage[0]);
+        }
+        return sliceAndTrimSheet(sheet, expectedCount, 1);
     }
 
 //        // Wycinek tła użyty później jako wzorzec TexturePaint dla kamiennej posadzki
@@ -96,6 +143,7 @@ public class ResourceManager {
     }
     
     // Znajduje nieprzezroczyste piksele sprite'a i centruje go w kadrze (wyrównanie do dołu i środka X)
+    // Przycina puste marginesy i umieszcza sprite'a w kwadratowym kadrze (zachowuje oryginalne proporcje!)
     private static BufferedImage centerSprite(BufferedImage img) {
         int w = img.getWidth();
         int h = img.getHeight();
@@ -116,10 +164,12 @@ public class ResourceManager {
 
         int spriteW = maxX - minX + 1;
         int spriteH = maxY - minY + 1;
-        BufferedImage centered = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int boxSize = Math.max(spriteW, spriteH);
+
+        BufferedImage centered = new BufferedImage(boxSize, boxSize, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = centered.createGraphics();
-        int targetX = (w - spriteW) / 2;
-        int targetY = h - spriteH; // Wyrównanie do dolnej krawędzi (podłogi)
+        int targetX = (boxSize - spriteW) / 2;
+        int targetY = (boxSize - spriteH) / 2;
         g.drawImage(img.getSubimage(minX, minY, spriteW, spriteH), targetX, targetY, null);
         g.dispose();
         return centered;
