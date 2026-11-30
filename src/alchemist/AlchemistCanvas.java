@@ -38,8 +38,8 @@ import javax.swing.Timer;
  * @author pawel
  */
 public class AlchemistCanvas extends JComponent implements ActionListener {
-    // Stany gry (Menu, Plansza fabularna, Rozgrywka, Pauza, Koniec gry)
-    public enum GameState { MENU, STORY, PLAYING, PAUSED, GAME_OVER }
+    // Stany gry (Menu, Legenda, Plansza fabularna, Rozgrywka, Pauza, Koniec gry)
+    public enum GameState { MENU, LEGEND, STORY, PLAYING, PAUSED, GAME_OVER }
 
     // Poziomy trudności wpływające na szybkość spadania, obrażenia oraz tempo fal
     public enum Difficulty {
@@ -87,9 +87,10 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
     private int floatingMsgTimer = 0;
 
     // Klikalne przyciski w Menu Głównym
-    private final Rectangle btnStart = new Rectangle(330, 270, 240, 48);
-    private final Rectangle btnDiff = new Rectangle(330, 335, 240, 48);
-    private final Rectangle btnExit = new Rectangle(330, 400, 240, 48);
+    private final Rectangle btnStart = new Rectangle(330, 220, 240, 44);
+    private final Rectangle btnDiff = new Rectangle(330, 278, 240, 44);
+    private final Rectangle btnLegend = new Rectangle(330, 336, 240, 44);
+    private final Rectangle btnExit = new Rectangle(330, 394, 240, 44);
 
     public AlchemistCanvas() {
         setPreferredSize(new Dimension(900, 600));
@@ -97,8 +98,9 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         initControls();
         ResourceManager.loadResources();
 
-        // Nie uruchamiamy Timera w trybie podglądu edytora NetBeans Design
+        // Nie uruchamiamy Timera i dźwięku w trybie podglądu edytora NetBeans Design
         if (!Beans.isDesignTime()) {
+            SoundManager.startBackgroundMusic();
             gameTimer = new Timer(16, this);
             gameTimer.start();
         }
@@ -159,6 +161,12 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                 if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) player.setMoveLeft(true);
                 if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) player.setMoveRight(true);
 
+                // Klawisz M: Wyciszenie / włączenie muzyki i efektów dźwiękowych
+                if (code == KeyEvent.VK_M) {
+                    SoundManager.toggleMute();
+                    showNotice(SoundManager.isMuted() ? "Dźwięk wyciszony" : "Dźwięk włączony");
+                }
+
                 // Obsługa Spacji / P (start z planszy fabularnej oraz pauza w trakcie gry)
                 if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_P) {
                     if (state == GameState.STORY) {
@@ -169,11 +177,9 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                         state = GameState.PLAYING;
                     }
                 } else if (code == KeyEvent.VK_R && (state == GameState.GAME_OVER || state == GameState.PAUSED)) {
-                    // Szybki restart klawiszem R
                     startNewGame();
                 } else if (code == KeyEvent.VK_ESCAPE) {
-                    // Powrót do Menu Głównego klawiszem ESC
-                    if (state == GameState.PLAYING || state == GameState.PAUSED) {
+                    if (state == GameState.PLAYING || state == GameState.PAUSED || state == GameState.LEGEND) {
                         state = GameState.MENU;
                     }
                 }
@@ -213,9 +219,17 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                     } else if (btnDiff.contains(mx, my)) {
                         Difficulty[] vals = Difficulty.values();
                         difficulty = vals[(difficulty.ordinal() + 1) % vals.length];
+                    } else if (btnLegend.contains(mx, my)) {
+                        state = GameState.LEGEND;
                     } else if (btnExit.contains(mx, my)) {
                         System.exit(0);
                     }
+                    return;
+                }
+
+                // Powrót z ekranu Legendy do Menu
+                if (state == GameState.LEGEND) {
+                    state = GameState.MENU;
                     return;
                 }
 
@@ -234,13 +248,13 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                 // Akcje w trakcie rozgrywki (LPM - iskra, PPM - tarcza)
                 if (state == GameState.PLAYING) {
                     if (e.getButton() == MouseEvent.BUTTON1 && mana >= 10) {
-                        // LPM: Strzał magiczną iskrą w kierunku kursora
                         mana -= 10;
                         bolts.add(new MagicBolt(player.getWandX(), player.getWandY(), mx, my));
+                        SoundManager.playEvent("shoot");
                     } else if (e.getButton() == MouseEvent.BUTTON3 && mana >= 35 && !player.isShieldActive()) {
-                        // PPM: Magiczna tarcza ochronna na 2.5 sekundy
                         mana -= 35;
                         player.activateShield(150);
+                        SoundManager.playEvent("catch");
                         showNotice("Tarcza aktywna!");
                     }
                 }
@@ -266,7 +280,6 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        // Gdy jesteśmy w Menu, Pauzie, Fabule lub Game Over - nie aktualizujemy fizyki obiektów
         if (state != GameState.PLAYING) {
             repaint();
             return;
@@ -298,6 +311,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             for (FallingEntity fe : fallingEntities) {
                 if (fe.isActive() && !fe.getType().isIngredient && b.getBounds().intersects(fe.getBounds())) {
                     b.setActive(false);
+                    SoundManager.playEvent("hit");
                     if (fe.hit()) {
                         score += fe.getType().points;
                         gainKnowledge(12);
@@ -317,23 +331,21 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             if (fe.isActive() && fe.getBounds().intersects(player.getCauldronBounds())) {
                 FallingEntity.Type t = fe.getType();
                 if (t.isIngredient) {
+                    SoundManager.playEvent("catch");
                     if (currentRecipe.needsIngredient(t)) {
-                        // Złapano potrzebny składnik z receptury
                         currentRecipe.collect(t);
                         score += t.points;
                         gainKnowledge(8);
                         if (t == FallingEntity.Type.BLUE_CRYSTAL) mana = Math.min(maxMana, mana + 25);
                         if (t == FallingEntity.Type.HERB) health = Math.min(maxHealth, health + 10);
                     } else if (currentRecipe.isPartOfRecipe(t)) {
-                        // Składnik z przepisu, ale już mamy wymaganą liczbę
                         score += 5;
                     } else {
-                        // Zły składnik spoza aktualnej receptury
                         score = Math.max(0, score - 10);
                         showNotice("Zły składnik! (-10 pkt)");
                     }
                 } else {
-                    // Trafienie przeszkodą (fiolka kwasu/trucizny) lub potworem (nietoperz/pająk)
+                    SoundManager.playEvent("hit");
                     if (!player.isShieldActive()) {
                         int dmg = (int) Math.round(t.damage * difficulty.damageMult);
                         health = Math.max(0, health - dmg);
@@ -352,6 +364,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
         // Sprawdzenie czy cała receptura została uwarzona -> awans na kolejny poziom fabularny
         if (currentRecipe.isComplete()) {
+            SoundManager.playEvent("levelup");
             score += 100 * level;
             gainKnowledge(35);
             startLevel(level + 1);
@@ -359,13 +372,13 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
         // Sprawdzenie warunku przegranej
         if (health <= 0) {
+            SoundManager.playEvent("hit");
             state = GameState.GAME_OVER;
         }
 
-        repaint(); // Wymusza odrysowanie komponentu w wątku EDT
+        repaint();
     }
 
-    // Inteligentne losowanie obiektów: faworyzuje składniki potrzebne w aktualnym przepisie
     private void spawnSmartEntity(int screenWidth) {
         int spawnX = 40 + random.nextInt(Math.max(100, screenWidth - 100));
         double speed = (2.1 + (level * 0.3) + random.nextDouble()) * difficulty.speedMult;
@@ -380,7 +393,6 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             if (!needed.isEmpty() && random.nextInt(100) < 65) {
                 chosen = needed.get(random.nextInt(needed.size()));
             } else {
-                // Składniki alchemiczne (indeksy 0..5)
                 FallingEntity.Type[] allIng = {
                     FallingEntity.Type.MUSHROOM, FallingEntity.Type.HERB, FallingEntity.Type.MANDRAKE,
                     FallingEntity.Type.BLUE_CRYSTAL, FallingEntity.Type.RED_CRYSTAL, FallingEntity.Type.GOLDEN_FEATHER
@@ -388,15 +400,15 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                 chosen = allIng[random.nextInt(allIng.length)];
             }
         } else if (roll < 73) {
-            chosen = FallingEntity.Type.ACID_VIAL; // słabsza przeszkoda
+            chosen = FallingEntity.Type.ACID_VIAL;
         } else if (roll < 81) {
-            chosen = FallingEntity.Type.POISON_VIAL; // mocniejsza przeszkoda
+            chosen = FallingEntity.Type.POISON_VIAL;
         } else if (roll < 91) {
             chosen = FallingEntity.Type.BAT;
         } else if (roll < 97) {
             chosen = FallingEntity.Type.SPIDER_COMMON;
         } else {
-            chosen = FallingEntity.Type.SPIDER_VENOM; // rzadki zielony pająk!
+            chosen = FallingEntity.Type.SPIDER_VENOM;
         }
 
         fallingEntities.add(new FallingEntity(chosen, spawnX, 105, speed));
@@ -407,7 +419,6 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         super.paintComponent(g);
         Graphics2D g2d = (Graphics2D) g;
 
-        // Bezpieczny podgląd w kreatorze NetBeans Design (eliminuje NullPointerException w edytorze)
         if (Beans.isDesignTime()) {
             g2d.setColor(new Color(40, 30, 55));
             g2d.fillRect(0, 0, getWidth(), getHeight());
@@ -436,9 +447,13 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
                 g2d.fillRect(0, floorY, w, 45);
             }
 
-            // Ekran Menu Głównego
             if (state == GameState.MENU) {
                 drawMenuScreen(g2d, w, h);
+                return;
+            }
+
+            if (state == GameState.LEGEND) {
+                drawLegendScreen(g2d, w, h);
                 return;
             }
 
@@ -455,18 +470,16 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
             drawHud(g2d, w);
 
-            // Powiadomienie w trakcie gry (np. awans rangi, blokada tarczą)
             if (floatingMsgTimer > 0 && !floatingMessage.isEmpty()) {
                 g2d.setFont(new Font("SansSerif", Font.BOLD, 16));
                 g2d.setColor(new Color(255, 230, 120));
                 g2d.drawString(floatingMessage, w / 2 - 110, 135);
             }
 
-            // Nakładki ekranów Fabuły, Pauzy i Końca Gry
             if (state == GameState.STORY) {
                 drawStoryOverlay(g2d, w, h);
             } else if (state == GameState.PAUSED) {
-                drawCenterModal(g2d, w, h, "PAUZA", "Naciśnij SPACJĘ aby wznowić lub R aby zrestartować.");
+                drawCenterModal(g2d, w, h, "PAUZA", "Naciśnij SPACJĘ aby wznowić, R aby zrestartować lub ESC do Menu.");
             } else if (state == GameState.GAME_OVER) {
                 drawCenterModal(g2d, w, h, "KONIEC GRY", "Twój wynik: " + score + " pkt (Poziom " + level + "). Kliknij lub naciśnij R, aby zagrać ponownie.");
             }
@@ -483,25 +496,96 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.setComposite(old);
 
         int cx = w / 2 - 120;
-        btnStart.setLocation(cx, 250);
-        btnDiff.setLocation(cx, 315);
-        btnExit.setLocation(cx, 380);
+        btnStart.setLocation(cx, 215);
+        btnDiff.setLocation(cx, 273);
+        btnLegend.setLocation(cx, 331);
+        btnExit.setLocation(cx, 389);
 
         g2d.setColor(new Color(255, 210, 90));
         g2d.setFont(new Font("Serif", Font.BOLD, 44));
-        g2d.drawString("ALCHEMIK I KOCIOŁEK", w / 2 - 245, 130);
+        g2d.drawString("ALCHEMIK I KOCIOŁEK", w / 2 - 245, 120);
 
         g2d.setColor(new Color(210, 200, 220));
         g2d.setFont(new Font("SansSerif", Font.PLAIN, 16));
-        g2d.drawString("Uwarz królewskie eliksiry i obroń pracownię przed plagą!", w / 2 - 205, 168);
+        g2d.drawString("Uwarz królewskie eliksiry i obroń pracownię przed plagą!", w / 2 - 205, 158);
 
         drawButton(g2d, btnStart, "NOWA GRA");
         drawButton(g2d, btnDiff, "Trudność: " + difficulty.label);
+        drawButton(g2d, btnLegend, "LEGENDA / OBIEKTY");
         drawButton(g2d, btnExit, "WYJŚCIE");
 
         g2d.setColor(new Color(180, 170, 150));
         g2d.setFont(new Font("SansSerif", Font.ITALIC, 13));
-        g2d.drawString("Autor: Paweł Plaskacz | Sterowanie: A/D - ruch, LPM - iskra, PPM - tarcza, Spacja - pauza", w / 2 - 265, h - 30);
+        g2d.drawString("Autor: Paweł Plaskacz | A/D: Ruch | LPM: Iskra | PPM: Tarcza | M: Dźwięk", w / 2 - 235, h - 30);
+    }
+
+    // Ekran Legendy prezentujący wszystkie składniki oraz przeciwników z gry
+    private void drawLegendScreen(Graphics2D g2d, int w, int h) {
+        Composite old = g2d.getComposite();
+        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.88f));
+        g2d.setColor(new Color(18, 14, 28));
+        g2d.fillRoundRect(50, 40, w - 100, h - 80, 20, 20);
+        g2d.setComposite(old);
+
+        g2d.setColor(new Color(210, 175, 95));
+        g2d.setStroke(new BasicStroke(2.5f));
+        g2d.drawRoundRect(50, 40, w - 100, h - 80, 20, 20);
+
+        g2d.setColor(new Color(255, 215, 100));
+        g2d.setFont(new Font("Serif", Font.BOLD, 28));
+        g2d.drawString("KSIĘGA ALCHEMIKA — LEGENDA OBIEKTÓW", w / 2 - 285, 85);
+
+        // Lewa kolumna: 6 składników alchemicznych
+        g2d.setFont(new Font("Serif", Font.BOLD, 18));
+        g2d.setColor(new Color(120, 240, 140));
+        g2d.drawString("Składniki (łap do kociołka wg receptury):", 85, 130);
+
+        String[] ingDesc = {
+            "Grzyb Leśny — podstawa wywarów (+15 pkt)",
+            "Zielone Zioło — leczy +10 HP (+15 pkt)",
+            "Korzeń Mandragory — do silniejszych eliksirów (+20 pkt)",
+            "Niebieski Kryształ — odnawia +25 Many (+20 pkt)",
+            "Czerwony Kryształ — składnik królewski (+25 pkt)",
+            "Złote Pióro — rzadki składnik mistrzowski (+30 pkt)"
+        };
+        g2d.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        g2d.setColor(Color.WHITE);
+        for (int i = 0; i < 6; i++) {
+            int rowY = 150 + i * 52;
+            if (ResourceManager.itemIcons[i] != null) {
+                g2d.drawImage(ResourceManager.itemIcons[i], 85, rowY, 38, 38, null);
+            }
+            g2d.drawString(ingDesc[i], 135, rowY + 24);
+        }
+
+        // Prawa kolumna: Przeszkody i przeciwnicy
+        int rightX = w / 2 + 25;
+        g2d.setFont(new Font("Serif", Font.BOLD, 18));
+        g2d.setColor(new Color(255, 110, 110));
+        g2d.drawString("Zagrożenia (unikaj lub zestrzel LPM):", rightX, 130);
+
+        g2d.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        g2d.setColor(Color.WHITE);
+
+        if (ResourceManager.itemIcons[6] != null) g2d.drawImage(ResourceManager.itemIcons[6], rightX, 150, 38, 38, null);
+        g2d.drawString("Fiolka Kwasu — słabsza trucizna (-15 HP)", rightX + 50, 174);
+
+        if (ResourceManager.itemIcons[7] != null) g2d.drawImage(ResourceManager.itemIcons[7], rightX, 205, 38, 38, null);
+        g2d.drawString("Fiolka Trucizny — silny jad (-30 HP)", rightX + 50, 229);
+
+        int animIdx = (animTick / 8) % 6;
+        if (ResourceManager.batFrames[animIdx] != null) g2d.drawImage(ResourceManager.batFrames[animIdx], rightX, 260, 42, 42, null);
+        g2d.drawString("Nietoperz — leci zygzakiem (-20 HP)", rightX + 50, 286);
+
+        if (ResourceManager.spider1Frames[animIdx] != null) g2d.drawImage(ResourceManager.spider1Frames[animIdx], rightX, 318, 42, 42, null);
+        g2d.drawString("Pająk Jaskiniowy — opuszcza się na nici (-20 HP)", rightX + 50, 344);
+
+        if (ResourceManager.spider2Frames[animIdx] != null) g2d.drawImage(ResourceManager.spider2Frames[animIdx], rightX, 376, 42, 42, null);
+        g2d.drawString("Pająk Jadowity — rzadki, wymaga 2 trafień (-35 HP)", rightX + 50, 402);
+
+        g2d.setColor(new Color(255, 220, 110));
+        g2d.setFont(new Font("SansSerif", Font.BOLD, 14));
+        g2d.drawString("[ Kliknij myszą lub naciśnij ESC, aby wrócić do Menu ]", w / 2 - 185, h - 62);
     }
 
     private void drawButton(Graphics2D g2d, Rectangle rect, String text) {
@@ -517,9 +601,9 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.drawRoundRect(rect.x, rect.y, rect.width, rect.height, 14, 14);
 
         g2d.setColor(Color.WHITE);
-        g2d.setFont(new Font("Serif", Font.BOLD, 19));
+        g2d.setFont(new Font("Serif", Font.BOLD, 18));
         int textW = g2d.getFontMetrics().stringWidth(text);
-        g2d.drawString(text, rect.x + (rect.width - textW) / 2, rect.y + 31);
+        g2d.drawString(text, rect.x + (rect.width - textW) / 2, rect.y + 29);
     }
 
     private void drawStoryOverlay(Graphics2D g2d, int w, int h) {
@@ -598,15 +682,15 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             }
         }
 
-        // Informacja o randze, wyniku i sterowaniu po prawej
+        // Informacja o randze, wyniku i sterowaniu po prawej (dopasowana do szerokości ramki)
         g2d.setColor(new Color(255, 215, 100));
         g2d.setFont(new Font("Serif", Font.BOLD, 14));
         g2d.drawString("Ranga: " + ranks[rankIndex], width - 265, 32);
         g2d.setColor(Color.WHITE);
-        g2d.drawString("Wynik: " + score + " pkt | Trudność: " + difficulty.label, width - 265, 55);
+        g2d.drawString("Wynik: " + score + " pkt | " + difficulty.label, width - 265, 55);
         g2d.setColor(Color.LIGHT_GRAY);
         g2d.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        g2d.drawString("A/D: Ruch | LPM: Iskra | PPM: Tarcza | Spacja: Pauza", width - 265, 82);
+        g2d.drawString("A/D: Ruch | LPM: Iskra | PPM: Tarcza | M: Dźwięk", width - 265, 82);
     }
 
     private void drawStatBar(Graphics2D g2d, int x, int y, int w, int h, int val, int max, Color c1, Color c2, String label) {
