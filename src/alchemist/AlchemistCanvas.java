@@ -5,6 +5,7 @@ import alchemist.model.FallingEntity;
 import alchemist.model.MagicBolt;
 import alchemist.model.Player;
 import alchemist.model.Recipe;
+import alchemist.model.VenomShot;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -70,6 +71,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
     private Player player = new Player(370, 450);
     private final List<FallingEntity> fallingEntities = new ArrayList<>();
     private final List<MagicBolt> bolts = new ArrayList<>();
+    private final List<VenomShot> venomShots = new ArrayList<>();
     private int mouseX = 450, mouseY = 300;
 
     // 4 paski stanu + system rang alchemika
@@ -82,6 +84,10 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
     private int level = 1;
     private int score = 0;
+    private int cauldronColorIdx = 0;
+    // Przyciski na ekranie Game Over
+    private final Rectangle btnRetry = new Rectangle(230, 340, 200, 44);
+    private final Rectangle btnToMenu = new Rectangle(470, 340, 200, 44);
     private Recipe currentRecipe;
     private String floatingMessage = "";
     private int floatingMsgTimer = 0;
@@ -124,9 +130,23 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         this.brewProgress = 0;
         this.fallingEntities.clear();
         this.bolts.clear();
+        this.venomShots.clear();
+        
+        // Poziomy 1..4 mają przypisane 4 kolejne kolory kociołka, od poziomu 5 (Endless) kolor losuje się inny niż poprzedni
+        if (lvl <= 4) {
+            this.cauldronColorIdx = lvl - 1;
+        } else {
+            int nextColor;
+            do {
+                nextColor = random.nextInt(4);
+            } while (nextColor == this.cauldronColorIdx);
+            this.cauldronColorIdx = nextColor;
+        }
+        
         this.player = new Player(Math.max(100, getWidth() / 2 - 80), Math.max(300, getHeight() - 150));
         // Kociołek zawsze startuje od 1. wiersza (spokojne parowanie) i zmienia kolor wraz z poziomem
         this.player.setCauldronAppearance(lvl - 1, 0);
+        this.player.setCauldronAppearance(cauldronColorIdx, 0);
         this.state = GameState.STORY;
     }
 
@@ -241,11 +261,14 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
                 // Restart po przegranej
                 if (state == GameState.GAME_OVER) {
-                    startNewGame();
+                    if (btnRetry.contains(mx, my)) {
+                        startNewGame();
+                    } else if (btnToMenu.contains(mx, my)) {
+                        state = GameState.MENU;
+                    }
                     return;
                 }
 
-                // Akcje w trakcie rozgrywki (LPM - iskra, PPM - tarcza)
                 if (state == GameState.PLAYING) {
                     if (e.getButton() == MouseEvent.BUTTON1 && mana >= 10) {
                         mana -= 10;
@@ -294,7 +317,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         // Aktualizacja pozycji gracza oraz stopnia wrzenia wywaru w kociołku (wiersz 0..3)
         brewProgress = currentRecipe.getProgressPercent();
         int stageRow = Math.min(3, (brewProgress * 4) / 100);
-        player.setCauldronAppearance(level - 1, stageRow);
+        player.setCauldronAppearance(cauldronColorIdx, stageRow);
         player.update(w);
 
         // Generowanie spadających składników i przeciwników zależnie od trudności i poziomu
@@ -321,12 +344,36 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             }
             if (!b.isActive()) boltIt.remove();
         }
+        
+        Iterator<VenomShot> venomIt = venomShots.iterator();
+        while (venomIt.hasNext()) {
+            VenomShot vs = venomIt.next();
+            vs.update();
+            if (vs.isActive() && vs.getBounds().intersects(player.getBounds())) {
+                vs.setActive(false);
+                SoundManager.playEvent("hit");
+                if (!player.isShieldActive()) {
+                    int dmg = (int) Math.round(vs.getDamage() * difficulty.damageMult);
+                    health = Math.max(0, health - dmg);
+                    showNotice("Trafienie jadem! -" + dmg + " HP");
+                } else {
+                    showNotice("Tarcza zablokowała jad!");
+                }
+            }
+            if (vs.getY() > h - 45 || !vs.isActive()) {
+                venomIt.remove();
+            }
+        }
 
         // Aktualizacja spadających obiektów i kolizja z kociołkiem
         Iterator<FallingEntity> entIt = fallingEntities.iterator();
         while (entIt.hasNext()) {
             FallingEntity fe = entIt.next();
             fe.update();
+            
+            if (fe.isActive() && fe.getType() == FallingEntity.Type.SPIDER_VENOM && animTick % 95 == 0 && fe.getY() < h - 180) {
+                venomShots.add(new VenomShot(fe.getX() + fe.getWidth() / 2.0, fe.getY() + fe.getHeight(), 5.2 * difficulty.speedMult));
+            }
 
             if (fe.isActive() && fe.getBounds().intersects(player.getCauldronBounds())) {
                 FallingEntity.Type t = fe.getType();
@@ -466,6 +513,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
 
             for (FallingEntity fe : fallingEntities) fe.draw(g2d);
             for (MagicBolt b : bolts) b.draw(g2d);
+            for (VenomShot vs : venomShots) vs.draw(g2d);
             player.draw(g2d);
 
             drawHud(g2d, w);
@@ -481,7 +529,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
             } else if (state == GameState.PAUSED) {
                 drawCenterModal(g2d, w, h, "PAUZA", "Naciśnij SPACJĘ aby wznowić, R aby zrestartować lub ESC do Menu.");
             } else if (state == GameState.GAME_OVER) {
-                drawCenterModal(g2d, w, h, "KONIEC GRY", "Twój wynik: " + score + " pkt (Poziom " + level + "). Kliknij lub naciśnij R, aby zagrać ponownie.");
+                drawGameOverOverlay(g2d, w, h);
             }
         } catch (Exception ignored) {
         }
@@ -517,6 +565,17 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.setColor(new Color(180, 170, 150));
         g2d.setFont(new Font("SansSerif", Font.ITALIC, 13));
         g2d.drawString("Autor: Paweł Plaskacz | A/D: Ruch | LPM: Iskra | PPM: Tarcza | M: Dźwięk", w / 2 - 235, h - 30);
+    }
+    
+    private void drawGameOverOverlay(Graphics2D g2d, int w, int h) {
+        String summary = "Twój wynik: " + score + " pkt (Osiągnięty poziom: " + level + ")";
+        drawCenterModal(g2d, w, h, "KONIEC GRY", summary);
+
+        btnRetry.setLocation(w / 2 - 215, h / 2 + 32);
+        btnToMenu.setLocation(w / 2 + 15, h / 2 + 32);
+
+        drawButton(g2d, btnRetry, "ZAGRAJ PONOWNIE (R)");
+        drawButton(g2d, btnToMenu, "MENU GŁÓWNE (ESC)");
     }
 
     // Ekran Legendy prezentujący wszystkie składniki oraz przeciwników z gry
@@ -581,7 +640,7 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.drawString("Pająk Jaskiniowy — opuszcza się na nici (-20 HP)", rightX + 50, 344);
 
         if (ResourceManager.spider2Frames[animIdx] != null) g2d.drawImage(ResourceManager.spider2Frames[animIdx], rightX, 376, 42, 42, null);
-        g2d.drawString("Pająk Jadowity — rzadki, wymaga 2 trafień (-35 HP)", rightX + 50, 402);
+        g2d.drawString("Pająk Jadowity — 2 trafienia, pluje jadem (-35 HP)", rightX + 50, 402);
 
         g2d.setColor(new Color(255, 220, 110));
         g2d.setFont(new Font("SansSerif", Font.BOLD, 14));
@@ -601,9 +660,9 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         g2d.drawRoundRect(rect.x, rect.y, rect.width, rect.height, 14, 14);
 
         g2d.setColor(Color.WHITE);
-        g2d.setFont(new Font("Serif", Font.BOLD, 18));
+        g2d.setFont(new Font("Serif", Font.BOLD, 16));
         int textW = g2d.getFontMetrics().stringWidth(text);
-        g2d.drawString(text, rect.x + (rect.width - textW) / 2, rect.y + 29);
+        g2d.drawString(text, rect.x + (rect.width - textW) / 2, rect.y + 28);
     }
 
     private void drawStoryOverlay(Graphics2D g2d, int w, int h) {
@@ -660,25 +719,28 @@ public class AlchemistCanvas extends JComponent implements ActionListener {
         drawStatBar(g2d, 25, 44, 180, 16, mana, maxMana, new Color(25, 80, 190), new Color(80, 180, 255), "Mana");
         drawStatBar(g2d, 25, 66, 180, 16, brewProgress, maxBrew, new Color(40, 150, 60), new Color(110, 240, 120), "Wywar");
         drawStatBar(g2d, 25, 86, 180, 12, knowledgeXp, maxKnowledge, new Color(180, 130, 20), new Color(255, 215, 70), "Wiedza");
-
-        // Podgląd wyciętych ikon aktualnej receptury na środku HUD
+        
         if (currentRecipe != null) {
             g2d.setColor(new Color(240, 225, 190));
             g2d.setFont(new Font("Serif", Font.BOLD, 15));
-            g2d.drawString(currentRecipe.getPotionName() + ":", 230, 32);
+            g2d.drawString(currentRecipe.getPotionName() + ":", 225, 32);
 
-            int ix = 230;
+            int count = currentRecipe.getRequired().size();
+            int stepX = (count >= 5) ? 74 : (count == 4 ? 82 : 90);
+            int ix = 225;
+
             for (Map.Entry<FallingEntity.Type, Integer> entry : currentRecipe.getRequired().entrySet()) {
                 FallingEntity.Type type = entry.getKey();
                 int req = entry.getValue();
                 int col = currentRecipe.getCollected().get(type);
 
                 if (type.itemIndex >= 0 && ResourceManager.itemIcons[type.itemIndex] != null) {
-                    g2d.drawImage(ResourceManager.itemIcons[type.itemIndex], ix, 42, 38, 38, null);
+                    g2d.drawImage(ResourceManager.itemIcons[type.itemIndex], ix, 42, 34, 34, null);
                 }
+                g2d.setFont(new Font("Serif", Font.BOLD, 14));
                 g2d.setColor(col >= req ? new Color(100, 255, 120) : Color.WHITE);
-                g2d.drawString(col + "/" + req, ix + 42, 66);
-                ix += 88;
+                g2d.drawString(col + "/" + req, ix + 37, 64);
+                ix += stepX;
             }
         }
 

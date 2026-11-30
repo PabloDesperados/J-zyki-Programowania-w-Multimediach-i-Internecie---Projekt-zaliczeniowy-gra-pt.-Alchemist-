@@ -3,6 +3,10 @@ package alchemist.model;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
 /**
  *
  * @author pawel
@@ -13,6 +17,7 @@ public class Recipe {
     private final String storyText;
     private final Map<FallingEntity.Type, Integer> required = new LinkedHashMap<>();
     private final Map<FallingEntity.Type, Integer> collected = new LinkedHashMap<>();
+    private static final Random RNG = new Random();
 
     public Recipe(String potionName, String storyTitle, String storyText) {
         this.potionName = potionName;
@@ -88,14 +93,38 @@ public class Recipe {
                 r.addIngredient(FallingEntity.Type.GOLDEN_FEATHER, 2);
                 r.addIngredient(FallingEntity.Type.MANDRAKE, 2);
             }
-            default -> {
+            case 4 -> {
                 int extra = level - 3;
                 r = new Recipe("Kamień Filozoficzny (Poz. " + level + ")",
-                        "Poziom " + level + ": Próba Arcymistrza",
-                        "Król odzyskał zdrowie i mianował Cię Nadwornym Alchemikiem! Twórz kolejne mistrzowskie wywary pod coraz silniejszym naporem potworów.");
+                        "Poziom 4: Ostateczne Uzdrowienie",
+                        "To już ostatni, najpotężniejszy wywar! Połącz cztery królewskie składniki, aby całkowicie przywrócić władcy dawne siły.");
                 r.addIngredient(FallingEntity.Type.RED_CRYSTAL, 2 + extra);
-                r.addIngredient(FallingEntity.Type.BLUE_CRYSTAL, 2 + extra);
+                r.addIngredient(FallingEntity.Type.BLUE_CRYSTAL, 3 + extra);
                 r.addIngredient(FallingEntity.Type.GOLDEN_FEATHER, 2 + (extra / 2));
+                r.addIngredient(FallingEntity.Type.MUSHROOM, 4);
+            }
+            default -> {
+                // Tryb Endless dopiero po ukończeniu 4. poziomu (od Poziomu 5 wzwyż)
+                r = new Recipe("Eliksiry Arcymaga (Poz. " + level + ")",
+                        "Poziom " + level + ": Tryb Nieskończony",
+                        "Król w pełni wyzdrowiał! Teraz jako Nadworny Arcymag tworzysz coraz bardziej złożone, losowe wywary dla królestwa.");
+
+                List<FallingEntity.Type> pool = new ArrayList<>(List.of(
+                        FallingEntity.Type.MUSHROOM,
+                        FallingEntity.Type.HERB,
+                        FallingEntity.Type.MANDRAKE,
+                        FallingEntity.Type.BLUE_CRYSTAL,
+                        FallingEntity.Type.RED_CRYSTAL,
+                        FallingEntity.Type.GOLDEN_FEATHER
+                ));
+                Collections.shuffle(pool, RNG);
+                // W trybie Endless rośnie liczba różnych składników (od 3 aż do 5) oraz ich ilość
+                int ingredientTypesCount = Math.min(5, 3 + (level - 5) / 2);
+                int bonusAmount = (level - 5) / 3;
+                for (int i = 0; i < ingredientTypesCount; i++) {
+                    int amount = 2 + RNG.nextInt(2) + bonusAmount;
+                    r.addIngredient(pool.get(i), amount);
+                }
             }
         }
         return r;
