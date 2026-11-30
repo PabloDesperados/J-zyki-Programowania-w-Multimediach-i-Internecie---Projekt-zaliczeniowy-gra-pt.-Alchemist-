@@ -15,17 +15,17 @@ import java.awt.image.BufferedImage;
 public class FallingEntity extends GameObject{
     
     public enum Type {
-        // 6 składników alchemicznych (indeksy 0..5 w items.png)
+        // Ingredients (items.png 0..5)
         MUSHROOM(0, true, false, 0, 15),
         HERB(1, true, false, 0, 15),
         MANDRAKE(2, true, false, 0, 20),
         BLUE_CRYSTAL(3, true, false, 0, 20),
         RED_CRYSTAL(4, true, false, 0, 25),
         GOLDEN_FEATHER(5, true, false, 0, 30),
-        // 2 fiolki przeszkody (indeksy 6..7 w items.png)
+        // Hazard vials (items.png 6..7)
         ACID_VIAL(6, false, false, 15, 10),
         POISON_VIAL(7, false, false, 30, 20),
-        // 3 żywych wrogów (animowanych z bat.png, spider1.png, spider2.png)
+        // Enemies (bat, spider1, spider2)
         BAT(-1, false, true, 20, 25),
         SPIDER_COMMON(-1, false, true, 20, 25),
         SPIDER_VENOM(-1, false, true, 35, 45);
@@ -58,7 +58,7 @@ public class FallingEntity extends GameObject{
         this.startX = x;
         this.vy = speedY;
         this.rotSpeed = (type == Type.ACID_VIAL || type == Type.POISON_VIAL) ? 0.06 : 0.02;
-        this.hp = (type == Type.SPIDER_VENOM) ? 2 : 1; // Rzadszy zielony pająk wymaga 2 trafień!
+        this.hp = (type == Type.SPIDER_VENOM) ? 2 : 1;
     }
 
     @Override
@@ -66,7 +66,7 @@ public class FallingEntity extends GameObject{
         animTick++;
         y += vy;
 
-        // Proste AI: Nietoperz leci zygzakiem sinusoidalnym, zielony pająk lekko faluje
+        // Sinusoidal horizontal movement
         if (type == Type.BAT) {
             x = startX + Math.sin(animTick * 0.07) * 45;
         } else if (type == Type.SPIDER_VENOM) {
@@ -80,7 +80,7 @@ public class FallingEntity extends GameObject{
 
     @Override
     public void draw(Graphics2D g2d) {
-        // Dla pająków rysujemy pajęczą nić z sufitu za pomocą Line2D i BasicStroke (kryterium 2b)
+        // Spider silk thread
         if (type == Type.SPIDER_COMMON || type == Type.SPIDER_VENOM) {
             g2d.setColor(new Color(220, 220, 230, 160));
             g2d.setStroke(new BasicStroke(1.5f));
@@ -93,7 +93,7 @@ public class FallingEntity extends GameObject{
         if (type.isCreature) {
             g2d.drawImage(img, (int) x, (int) y, width, height, null);
         } else {
-            // Obrót składników i fiolek podczas spadania z AffineTransform (kryterium 3a)
+            // Item rotation transform
             AffineTransform old = g2d.getTransform();
             g2d.rotate(angle, x + width / 2.0, y + height / 2.0);
             g2d.drawImage(img, (int) x, (int) y, width, height, null);

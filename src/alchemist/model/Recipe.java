@@ -66,7 +66,7 @@ public class Recipe {
     public String getStoryTitle() { return storyTitle; }
     public String getStoryText() { return storyText; }
 
-    // Generator kolejnych poziomów i fabuły o Królu
+    // Level recipes & endless generator
     public static Recipe createForLevel(int level) {
         Recipe r;
         switch (level) {
@@ -104,7 +104,7 @@ public class Recipe {
                 r.addIngredient(FallingEntity.Type.MUSHROOM, 4);
             }
             default -> {
-                // Tryb Endless dopiero po ukończeniu 4. poziomu (od Poziomu 5 wzwyż)
+                // Endless mode (level 5+)
                 r = new Recipe("Eliksiry Arcymaga (Poz. " + level + ")",
                         "Poziom " + level + ": Tryb Nieskończony",
                         "Król w pełni wyzdrowiał! Teraz jako Nadworny Arcymag tworzysz coraz bardziej złożone, losowe wywary dla królestwa.");
@@ -118,7 +118,8 @@ public class Recipe {
                         FallingEntity.Type.GOLDEN_FEATHER
                 ));
                 Collections.shuffle(pool, RNG);
-                // W trybie Endless rośnie liczba różnych składników (od 3 aż do 5) oraz ich ilość
+
+                // Random ingredients count (3..5)
                 int ingredientTypesCount = Math.min(5, 3 + (level - 5) / 2);
                 int bonusAmount = (level - 5) / 3;
                 for (int i = 0; i < ingredientTypesCount; i++) {

@@ -16,30 +16,30 @@ import javax.imageio.ImageIO;
  */
 public class ResourceManager {
     
+    // Sprite arrays & textures
     public static BufferedImage background;
     public static BufferedImage[] alchemistFrames = new BufferedImage[8];
-    public static BufferedImage[][] cauldrons = new BufferedImage[4][12]; // 4 kolory x 12 klatek (3x4)
+    public static BufferedImage[][] cauldrons = new BufferedImage[4][12];
 
-    // 8 przedmiotów z items.png (1x8)
     public static BufferedImage[] itemIcons = new BufferedImage[8];
-    // 6 klatek animacji wrogów (1x6)
     public static BufferedImage[] batFrames = new BufferedImage[6];
     public static BufferedImage[] spider1Frames = new BufferedImage[6];
     public static BufferedImage[] spider2Frames = new BufferedImage[6];
     public static BufferedImage floorTile;
 
+    // Load all images & sprite sheets
     public static void loadResources() {
         background = loadImage("/alchemist/resources/bg.png");
         if (background == null) {
             background = createFallbackBackground(900, 600);
         }
 
-        // Wycinanie fragmentu podłogi do TexturePaint
+        // Floor tile crop
         int tileW = Math.min(32, background.getWidth());
         int tileH = Math.min(32, background.getHeight());
         floorTile = background.getSubimage(0, background.getHeight() - tileH, tileW, tileH);
 
-        // Wczytanie alchemika (siatka 4 kolumny x 2 rzędy)
+        // Alchemist sprite sheet (4x2)
         BufferedImage alchSheet = loadImage("/alchemist/resources/alchemist.png");
         if (alchSheet != null) {
             alchemistFrames = sliceAndTrimSheet(alchSheet, 4, 2);
@@ -48,7 +48,7 @@ public class ResourceManager {
             for (int i = 0; i < 8; i++) alchemistFrames[i] = fallback.getSubimage(0, 0, 64, 64);
         }
 
-        // Wczytanie 4 kociołków (każdy siatka 3 kolumny x 4 rzędy = 12 klatek)
+        // Cauldron sprite sheets (3x4)
         for (int c = 0; c < 4; c++) {
             BufferedImage cSheet = loadImage("/alchemist/resources/cauldron" + (c + 1) + ".png");
             if (cSheet != null) {
@@ -58,9 +58,8 @@ public class ResourceManager {
                 for (int i = 0; i < 12; i++) cauldrons[c][i] = fallback.getSubimage(0, 0, 64, 64);
             }
         }
-        
-        // Wczytanie przedmiotów i przeciwników (opcjonalny arkusz items.png 4x2 lub generowany)
-        // Inteligentne wycinanie pasków poziomych (wykrywa przerwy przezroczystości między ikonami!)
+
+        // Items & enemy sprite strips
         BufferedImage itemsSheet = loadImage("/alchemist/resources/items.png");
         if (itemsSheet != null) {
             itemIcons = extractSpritesHorizontally(itemsSheet, 8);
@@ -81,9 +80,9 @@ public class ResourceManager {
             spider2Frames = extractSpritesHorizontally(sp2Sheet, 6);
         }
     }
-        
-        // Skanuje pasek poziomy kolumna po kolumnie i wycina osobno każdy obiekt oddzielony pustą przestrzenią
-        private static BufferedImage[] extractSpritesHorizontally(BufferedImage sheet, int expectedCount) {
+
+    // Horizontal strip slicer (alpha gap detection)
+    private static BufferedImage[] extractSpritesHorizontally(BufferedImage sheet, int expectedCount) {
         int w = sheet.getWidth();
         int h = sheet.getHeight();
         boolean[] hasPixel = new boolean[w];
@@ -104,7 +103,7 @@ public class ResourceManager {
             if (hasPixel[x] && startX == -1) {
                 startX = x;
             } else if (!hasPixel[x] && startX != -1) {
-                if (x - startX >= 8) { // ignoruje pojedyncze zabłąkane piksele
+                if (x - startX >= 8) {
                     BufferedImage sub = sheet.getSubimage(startX, 0, x - startX, h);
                     found.add(centerSprite(sub));
                 }
@@ -115,19 +114,13 @@ public class ResourceManager {
             found.add(centerSprite(sheet.getSubimage(startX, 0, w - startX, h)));
         }
 
-        // Jeśli wykryto dokładnie tyle obiektów ile oczekiwano, zwracamy je; w przeciwnym razie fallback do siatki
         if (found.size() == expectedCount) {
             return found.toArray(new BufferedImage[0]);
         }
         return sliceAndTrimSheet(sheet, expectedCount, 1);
     }
 
-//        // Wycinek tła użyty później jako wzorzec TexturePaint dla kamiennej posadzki
-//        floorTile = background.getSubimage(0, 0, 32, 32);
-//    
-//    }
-
-    // Uniwersalna metoda wycinająca dowolną siatkę (cols x rows) za pomocą getSubimage
+    // Grid sprite sheet slicer
     private static BufferedImage[] sliceAndTrimSheet(BufferedImage sheet, int cols, int rows) {
         BufferedImage[] frames = new BufferedImage[cols * rows];
         int frameW = sheet.getWidth() / cols;
@@ -141,9 +134,8 @@ public class ResourceManager {
         }
         return frames;
     }
-    
-    // Znajduje nieprzezroczyste piksele sprite'a i centruje go w kadrze (wyrównanie do dołu i środka X)
-    // Przycina puste marginesy i umieszcza sprite'a w kwadratowym kadrze (zachowuje oryginalne proporcje!)
+
+    // Crop transparent padding & center sprite
     private static BufferedImage centerSprite(BufferedImage img) {
         int w = img.getWidth();
         int h = img.getHeight();
@@ -187,6 +179,7 @@ public class ResourceManager {
         return null;
     }
 
+    // Fallback background generator
     private static BufferedImage createFallbackBackground(int w, int h) {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
@@ -196,31 +189,31 @@ public class ResourceManager {
         return img;
     }
 
-    // Generuje arkusz 256x128 (2 rzędy po 4 kafelki 64x64) do wycinania przez getSubimage
+    // Fallback items sheet (256x128)
     private static BufferedImage createFallbackItemsSheet() {
         BufferedImage sheet = new BufferedImage(256, 128, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = sheet.createGraphics();
 
-        // [0] Grzyb
+        // Mushroom
         g.setColor(new Color(235, 225, 200));
         g.fillRoundRect(24, 32, 16, 24, 6, 6);
         g.setColor(new Color(220, 45, 45));
         g.fillArc(10, 8, 44, 40, 0, 180);
 
-        // [1] Zioło
+        // Herb
         g.setColor(new Color(50, 200, 80));
         g.fillOval(82, 12, 16, 36);
         g.fillOval(94, 18, 16, 32);
 
-        // [2] Kryształ
+        // Crystal
         g.setColor(new Color(60, 190, 255));
         g.fillPolygon(new int[]{160, 176, 160, 144}, new int[]{6, 32, 58, 32}, 4);
 
-        // [3] Złote pióro
+        // Golden feather
         g.setColor(new Color(255, 200, 40));
         g.fillOval(210, 10, 28, 44);
 
-        // [4] i [5] Nietoperz (2 klatki)
+        // Bat frames
         for (int f = 0; f < 2; f++) {
             int ox = f * 64;
             g.setColor(new Color(140, 40, 90));
@@ -231,14 +224,14 @@ public class ResourceManager {
             g.fillOval(ox + 24, 88, 16, 18);
         }
 
-        // [6] Pająk
+        // Spider
         g.setColor(new Color(30, 30, 35));
         g.fillOval(144, 82, 32, 28);
         g.setColor(Color.RED);
         g.fillOval(152, 92, 5, 5);
         g.fillOval(163, 92, 5, 5);
 
-        // [7] Fiolka Kwasu
+        // Acid vial
         g.setColor(new Color(170, 50, 230));
         g.fillOval(206, 84, 36, 36);
         g.setColor(Color.LIGHT_GRAY);

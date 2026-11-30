@@ -16,6 +16,7 @@ public class SoundManager {
     private static Clip bgMusicClip;
     private static boolean muted = false;
 
+    // Background music loop
     public static void startBackgroundMusic() {
         if (muted) return;
         try {
@@ -26,7 +27,6 @@ public class SoundManager {
             if (url != null) {
                 ais = AudioSystem.getAudioInputStream(url);
             } else {
-                // Delikatna, nastrojowa pętla syntezowana w pamięci, jeśli brak pliku bg_music.wav
                 ais = createAmbientLoopStream();
             }
             bgMusicClip = AudioSystem.getClip();
@@ -58,7 +58,7 @@ public class SoundManager {
         return muted;
     }
 
-    // Odtwarzanie dźwięków zdarzeń (strzał, złapanie składnika, trafienie, nowy poziom)
+    // Event SFX playback
     public static void playEvent(String eventName) {
         if (muted) return;
         new Thread(() -> {
@@ -78,7 +78,7 @@ public class SoundManager {
         }).start();
     }
 
-    // Generator prostych efektów dźwiękowych PCM 16-bit (gdy nie dodano własnych plików .wav)
+    // Synth SFX fallback (16-bit PCM)
     private static AudioInputStream createSynthEffect(String type) {
         float sampleRate = 22050f;
         int durationMs = switch (type) {
@@ -93,13 +93,13 @@ public class SoundManager {
             double t = i / sampleRate;
             double progress = (double) i / numSamples;
             double freq = switch (type) {
-                case "shoot" -> 880.0 - (520.0 * progress);     // Opadający gwizd magicznej iskry
-                case "catch" -> 440.0 + (440.0 * progress);     // Wznoszący plusk składnika
-                case "hit" -> 160.0 - (70.0 * progress);        // Niski dźwięk uderzenia
-                case "levelup" -> (progress < 0.5) ? 523.25 : 659.25; // Dwutonowe fanfary (C5 -> E5)
+                case "shoot" -> 880.0 - (520.0 * progress);
+                case "catch" -> 440.0 + (440.0 * progress);
+                case "hit" -> 160.0 - (70.0 * progress);
+                case "levelup" -> (progress < 0.5) ? 523.25 : 659.25;
                 default -> 440.0;
             };
-            double envelope = Math.sin(Math.PI * progress); // Płynne narastanie i wygaszanie
+            double envelope = Math.sin(Math.PI * progress);
             short sample = (short) (Math.sin(2.0 * Math.PI * freq * t) * 7500 * envelope);
             data[i * 2] = (byte) (sample & 0xff);
             data[i * 2 + 1] = (byte) ((sample >> 8) & 0xff);
@@ -109,12 +109,12 @@ public class SoundManager {
         return new AudioInputStream(new ByteArrayInputStream(data), format, numSamples);
     }
 
-    // Spokojny podkład dźwiękowy w pętli (jeśli brak własnego pliku bg_music.wav)
+    // Synth background loop fallback
     private static AudioInputStream createAmbientLoopStream() {
         float sampleRate = 22050f;
-        int numSamples = (int) (sampleRate * 4); // 4-sekundowa pętla
+        int numSamples = (int) (sampleRate * 4);
         byte[] data = new byte[numSamples * 2];
-        double[] notes = {220.0, 261.63, 329.63, 293.66}; // A3, C4, E4, D4
+        double[] notes = {220.0, 261.63, 329.63, 293.66};
 
         for (int i = 0; i < numSamples; i++) {
             double t = i / sampleRate;

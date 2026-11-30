@@ -51,7 +51,7 @@ public class Player extends GameObject{
 
     @Override
     public void draw(Graphics2D g2d) {
-        // Cykliczna animacja oddychania co ok. 3 sekundy
+        // Idle breathing animation
         int cycle = animTick % 200;
         int alchFrame = 0;
         if (cycle >= 140) {
@@ -71,7 +71,7 @@ public class Player extends GameObject{
             if (facingRight) {
                 g2d.drawImage(alchImg, alchX, (int) y, 95, 105, null);
             } else {
-                // Odbicie lustrzane postaci, gdy idzie w lewo
+                // Horizontal sprite flip
                 g2d.drawImage(alchImg, alchX + 95, (int) y, -95, 105, null);
             }
         }
@@ -80,7 +80,7 @@ public class Player extends GameObject{
             g2d.drawImage(cauldronImg, cauldronX, (int) y + 18, 90, 90, null);
         }
 
-        // Magiczna tarcza ochronna (PPM) rysowana z AlphaComposite
+        // Magic shield overlay
         if (shieldActive) {
             Composite old = g2d.getComposite();
             g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
@@ -93,7 +93,7 @@ public class Player extends GameObject{
         }
     }
 
-    // Hitbox samego kociołka (do łapania składników)
+    // Cauldron hitbox
     public Rectangle getCauldronBounds() {
         int cx = facingRight ? (int) x + 82 : (int) x + 8;
         return new Rectangle(cx, (int) y + 25, 74, 75);
